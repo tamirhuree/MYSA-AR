@@ -1,0 +1,32 @@
+# Хамаарлууд (tools/ дотор `npm install --ignore-scripts`-ээр дахин суулгана)
+node_modules/
+
+# Үүсгэгдсэн / тестийн гаралт (tools/*.py, tools/*.mjs-ээр дахин үүсгэнэ)
+tools/build/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Vercel: төслийн холбоос ба локал env/токен (нууц мэдээлэл агуулж болно)
+.vercel/
+.env
+.env.*
+!.env.example
+
+# Үйлдлийн систем / засварлагч
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+.idea/
+.vscode/
+
+# Claude Code-ийн локал тохиргоо
+.claude/settings.local.json
+
+# Лог
+*.log
+npm-debug.log*

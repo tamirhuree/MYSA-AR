@@ -1,0 +1,12 @@
+{
+  "name": "mysa-ar-tools",
+  "private": true,
+  "type": "module",
+  "description": "MYSA AR: target compile, asset prep and headless test scripts (not deployed)",
+  "dependencies": {
+    "es-module-shims": "^2.8.4",
+    "mind-ar": "^1.2.5",
+    "playwright-core": "^1.65.2",
+    "three": "^0.160.0"
+  }
+}

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="mn">
+<head>
+<meta charset="utf-8">
+<title>MindAR target compile</title>
+</head>
+<body>
+<pre id="log">loading…</pre>
+<script type="module">
+  import { Compiler } from '/site/vendor/mindar/mindar-image.prod.js';
+  const log = (m) => { document.getElementById('log').textContent += '\n' + m; };
+  window.compileTarget = async (src) => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    log(`image ${img.width}x${img.height}`);
+    const compiler = new Compiler();
+    let last = -10;
+    await compiler.compileImageTargets([img], (p) => {
+      if (p - last >= 10) { last = p; log(`progress ${p.toFixed(0)}%`); }
+    });
+    const buf = await compiler.exportData();
+    const bytes = new Uint8Array(buf);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  };
+  window.compilerReady = true;
+  log('ready');
+</script>
+</body>
+</html>

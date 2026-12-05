@@ -1,0 +1,13 @@
+# Текст файлуудыг LF мөрийн төгсгөлтэй хадгална (Windows/macOS хооронд ялгаагүй)
+* text=auto eol=lf
+
+# Binary файлууд — хэзээ ч хөрвүүлэхгүй
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.pdf binary
+*.mp3 binary
+*.m4a binary
+*.mind binary
+*.mjpeg binary
+*.ico binary

@@ -1,0 +1,79 @@
+{
+  "source": "event.png",
+  "size": [
+    1045,
+    939
+  ],
+  "offsetInLogo": [
+    270,
+    373
+  ],
+  "logoSize": 1563,
+  "layers": {
+    "body": {
+      "file": "fig-body.png",
+      "x": 365,
+      "y": 269,
+      "w": 607,
+      "h": 613,
+      "pivot": [
+        470,
+        700
+      ]
+    },
+    "arm": {
+      "file": "fig-arm.png",
+      "x": 151,
+      "y": 158,
+      "w": 247,
+      "h": 379,
+      "pivot": [
+        393,
+        532
+      ]
+    },
+    "rarm": {
+      "file": "fig-rarm.png",
+      "x": 430,
+      "y": 260,
+      "w": 376,
+      "h": 268,
+      "pivot": [
+        418,
+        435
+      ]
+    },
+    "star": {
+      "file": "fig-star.png",
+      "x": 30,
+      "y": 20,
+      "w": 129,
+      "h": 166,
+      "center": [
+        103.3,
+        101.0
+      ]
+    },
+    "line1": {
+      "file": "fig-line1.png",
+      "x": 776,
+      "y": 480,
+      "w": 244,
+      "h": 99
+    },
+    "line2": {
+      "file": "fig-line2.png",
+      "x": 673,
+      "y": 549,
+      "w": 267,
+      "h": 117
+    },
+    "line3": {
+      "file": "fig-line3.png",
+      "x": 749,
+      "y": 694,
+      "w": 222,
+      "h": 92
+    }
+  }
+}
