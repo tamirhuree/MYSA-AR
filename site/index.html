@@ -62,6 +62,11 @@
   </button>
 </div>
 
+<button id="soundBtn" class="pill sound hidden" type="button">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 8.5a4.5 4.5 0 0 1 0 7M18.5 6a8 8 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+  Дуу асаах
+</button>
+
 <button id="replayBtn" class="pill hidden" type="button">
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
   Дахин үзэх
@@ -74,8 +79,8 @@
   <button class="btn" type="button" onclick="location.reload()">Дахин оролдох</button>
 </section>
 
-<audio id="introAudio" src="assets/intro.mp3" preload="auto"></audio>
-<audio id="voiceAudio" src="assets/voice.mp3" preload="auto"></audio>
+<!-- Ая (0–6с) ба үг нэг файлд: нэг л удаа эхлүүлэхэд дараалан тоглоно -->
+<audio id="inviteAudio" src="assets/invite.mp3" preload="auto" playsinline></audio>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

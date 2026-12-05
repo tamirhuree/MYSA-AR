@@ -7,12 +7,16 @@ const ui = {
   start: $('start'), startBtn: $('startBtn'), loading: $('loading'), scan: $('scan'),
   hud: $('hud'), mute: $('muteBtn'), replay: $('replayBtn'), error: $('error'),
   errorMsg: $('errorMsg'), errorCode: $('errorCode'), inapp: $('inappNote'), loadingMsg: $('loadingMsg'),
+  sound: $('soundBtn'),
 };
-const audio = { intro: $('introAudio'), voice: $('voiceAudio') };
+const audio = $('inviteAudio');
 const show = (el, on = true) => el.classList.toggle('hidden', !on);
 
 // Тестийн скрипт уншдаг төлөв (window.__ar)
-const state = { phase: 'idle', t: 0, visible: false, env: 0, voiceDur: 25.1, fps: 0, particles: 0 };
+const state = {
+  phase: 'idle', t: 0, g: 0, visible: false, env: 0, voiceDur: 25.1, fps: 0, particles: 0,
+  audio: 'idle', audioTime: 0,
+};
 window.__ar = state;
 
 let exp = null;
@@ -23,31 +27,60 @@ let muted = false;
 if (/FBAN|FBAV|FB_IAB|FBIOS|Instagram|Line\//i.test(navigator.userAgent)) show(ui.inapp, true);
 
 // ------------------------------------------------------------------ Audio
-// iOS/Android дээр дууг хэрэглэгчийн товшилтоор "нээх" шаардлагатай
-const unlocking = new Set();
+// Ая ба үг НЭГ файлд (assets/invite.mp3): 0–6с ая, дараа нь үг. Нэг л удаа эхлүүлнэ.
+// (Тусдаа хоёр файл байхад үгийг 6 дахь секундэд товшилтгүйгээр эхлүүлэх шаардлагатай болж,
+//  утасны хөтчүүд үүнийг хориглодог байсан — үг зөвхөн «Дахин үзэх» дарсны дараа гардаг байв.)
+// Хөдөлгөөний цаг (state.g) аудионы цагийг дагана; аудио ачаалагдаж/саатаж байвал хөдөлгөөн түр хүлээнэ.
+const AUDIO_WAIT_MAX = 3000; // мс — аудио эхлэхгүй бол дуугүйгээр үргэлжилнэ
+let unlocking = false;
+let waitSince = 0;
+
 function unlockAudio() {
-  for (const a of Object.values(audio)) {
-    a.muted = true;
-    unlocking.add(a);
-    const p = a.play();
-    const done = () => {
-      if (unlocking.has(a)) { a.pause(); a.currentTime = 0; unlocking.delete(a); }
-      a.muted = muted;
-    };
-    if (p && p.then) p.then(done, done); else done();
+  // Товшилтын дотор чимээгүй тоглуулаад зогсооно → iOS дээр элемент "нээгдэж", файл ачаалж эхэлнэ
+  unlocking = true;
+  audio.muted = true;
+  const p = audio.play();
+  const done = () => {
+    if (unlocking) {
+      audio.pause();
+      try { audio.currentTime = 0; } catch { /* ачаалагдаагүй */ }
+      unlocking = false;
+    }
+    audio.muted = muted;
+  };
+  if (p && p.then) p.then(done, done); else done();
+}
+function playAudio(from) {
+  unlocking = false;
+  if (from != null) { try { audio.currentTime = from; } catch { /* ачаалагдаагүй */ } }
+  audio.muted = muted;
+  state.audio = 'starting';
+  waitSince = performance.now();
+  const p = audio.play();
+  if (p && p.catch) {
+    p.catch((e) => {
+      console.warn('audio play blocked:', e && e.name);
+      state.audio = 'blocked';
+      if (state.visible && (state.phase === 'intro' || state.phase === 'voice')) show(ui.sound, true);
+    });
   }
 }
-function playAudio(a, from) {
-  unlocking.delete(a);
-  if (from != null) { try { a.currentTime = from; } catch { /* ачаалагдаагүй */ } }
-  a.muted = muted;
-  const p = a.play();
-  if (p && p.catch) p.catch((e) => console.warn('audio play blocked:', e && e.name));
+function pauseAudio() {
+  unlocking = false;
+  audio.pause();
+  if (state.audio !== 'blocked') state.audio = 'paused';
 }
-function pauseAll() {
-  for (const a of Object.values(audio)) { unlocking.delete(a); a.pause(); }
-}
-const currentAudio = () => (state.phase === 'intro' ? audio.intro : state.phase === 'voice' ? audio.voice : null);
+audio.addEventListener('playing', () => {
+  if (unlocking) return;
+  // Хоцорч эхэлсэн бол аудиог хөдөлгөөний цаг руу шилжүүлнэ (хөдөлгөөн ухрахгүй)
+  if (state.audio === 'late' && Math.abs(audio.currentTime - state.g) > 0.3) audio.currentTime = state.g;
+  state.audio = 'playing';
+  show(ui.sound, false);
+});
+audio.addEventListener('waiting', () => {
+  if (state.audio === 'playing') { state.audio = 'starting'; waitSince = performance.now(); }
+});
+audio.addEventListener('ended', () => finish());
 
 function envAt(t) {
   if (!envData) return 0.5;
@@ -63,63 +96,64 @@ function envAt(t) {
 function startIntro() {
   state.phase = 'intro';
   state.t = 0;
+  state.g = 0;
   exp.reset();
-  audio.voice.pause();
-  playAudio(audio.intro, 0);
   show(ui.replay, false);
-}
-function startVoice() {
-  state.phase = 'voice';
-  state.t = 0;
-  audio.intro.pause();
-  playAudio(audio.voice, 0);
+  playAudio(0);
 }
 function finish() {
-  if (state.phase !== 'voice') return;
+  if (state.phase !== 'intro' && state.phase !== 'voice') return;
   state.phase = 'done';
   state.t = 0;
   show(ui.replay, true);
+  show(ui.sound, false);
 }
-audio.voice.addEventListener('ended', finish);
 
 function advance(dt) {
   if (!state.visible || document.hidden || state.phase === 'idle') return 0;
-  state.t += dt;
-  // Дүрсийг дуутай тааруулна (дуу тоглож байвал түүний цагийг баримжаална)
-  const a = currentAudio();
-  if (a && !a.paused && a.readyState >= 2 && !a.seeking) {
-    const at = a.currentTime;
-    if (Math.abs(at - state.t) > 0.15) state.t = at;
+  if (state.phase === 'done') { state.t += dt; return dt; }
+  if (state.audio === 'starting') {
+    if (performance.now() - waitSince < AUDIO_WAIT_MAX) return 0; // аудиог хүлээнэ
+    state.audio = 'late';
   }
-  if (state.phase === 'intro' && state.t >= INTRO_DUR) startVoice();
-  else if (state.phase === 'voice' && state.t >= state.voiceDur + 0.3) finish();
+  state.g += dt;
+  if (state.audio === 'playing' && !audio.paused && !audio.seeking) {
+    const at = audio.currentTime;
+    if (Math.abs(at - state.g) > 0.15) state.g = at;
+  }
+  // нийт цагаас шат ба шатны цагийг гаргана
+  if (state.g < INTRO_DUR) { state.phase = 'intro'; state.t = state.g; }
+  else if (state.g < INTRO_DUR + state.voiceDur + 0.3) { state.phase = 'voice'; state.t = state.g - INTRO_DUR; }
+  else finish();
   return dt;
 }
 
+const resumeIfRunning = () => { if (state.phase === 'intro' || state.phase === 'voice') playAudio(); };
 function onFound() {
   state.visible = true;
   show(ui.scan, false);
   if (state.phase === 'idle') startIntro();
-  else { const a = currentAudio(); if (a) playAudio(a); }
+  else resumeIfRunning();
 }
 function onLost() {
   state.visible = false;
   show(ui.scan, true);
-  pauseAll();
+  pauseAudio();
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) pauseAll();
-  else if (state.visible) { const a = currentAudio(); if (a) playAudio(a); }
+  if (document.hidden) pauseAudio();
+  else if (state.visible) resumeIfRunning();
 });
 
 ui.replay.addEventListener('click', () => {
-  pauseAll();
+  pauseAudio();
   if (state.visible) startIntro();
   else { state.phase = 'idle'; exp.reset(); show(ui.replay, false); }
 });
+ui.sound.addEventListener('click', () => playAudio(state.g)); // товшилт → хориг арилна
 ui.mute.addEventListener('click', () => {
   muted = !muted;
-  for (const a of Object.values(audio)) a.muted = muted;
+  audio.muted = muted;
   ui.mute.classList.toggle('muted', muted);
   ui.mute.setAttribute('aria-label', muted ? 'Дуу асаах' : 'Дуу хаах');
 });
@@ -217,6 +251,7 @@ async function initAR() {
     if (fpsAcc > 1) { state.fps = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; }
     const dt = advance(Math.min(raw, 0.1));
     state.env = state.phase === 'voice' ? envAt(state.t) : 0;
+    state.audioTime = audio.currentTime;
     exp.update(dt, state.phase, state.t, state.env);
     state.particles = exp.particleCount;
     renderer.render(scene, camera);

@@ -22,7 +22,7 @@ const browser = await chromium.launch({
     '--use-fake-ui-for-media-stream',
     '--use-fake-device-for-media-stream',
     `--use-file-for-fake-video-capture=${video}`,
-    '--autoplay-policy=no-user-gesture-required',
+    ...(process.env.STRICT_AUTOPLAY ? [] : ['--autoplay-policy=no-user-gesture-required']),
     '--enable-unsafe-swiftshader',
     '--ignore-gpu-blocklist',
   ],
@@ -68,7 +68,7 @@ try {
     const s = await page.evaluate(() => ({ ...window.__ar }));
     const name = `${String(shots.findIndex((x) => x[0] === phase && x[1] === t) + 1).padStart(2, '0')}-${phase}-${t}s.png`;
     await page.screenshot({ path: path.join(outDir, name) });
-    console.log(`${name}  actual phase=${s.phase} t=${s.t.toFixed(2)} visible=${s.visible} fps=${s.fps} particles=${s.particles} env=${s.env.toFixed(2)}`);
+    console.log(`${name}  actual phase=${s.phase} t=${s.t.toFixed(2)} visible=${s.visible} particles=${s.particles} audio=${s.audio}@${(s.audioTime ?? 0).toFixed(2)}s`);
   }
   const replayVisible = await page.isVisible('#replayBtn');
   console.log('replay button visible:', replayVisible);

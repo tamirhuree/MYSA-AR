@@ -307,6 +307,7 @@ h1 span {
   animation: rise 0.4s ease-out;
 }
 .pill svg { width: 18px; height: 18px; }
+.pill.sound { top: max(18px, calc(env(safe-area-inset-top) + 10px)); bottom: auto; }
 @keyframes rise { from { opacity: 0; transform: translate(-50%, 12px); } }
 
 @media (prefers-reduced-motion: reduce) {
