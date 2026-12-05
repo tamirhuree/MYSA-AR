@@ -3,7 +3,7 @@ node_modules/
 
 # Үүсгэгдсэн / тестийн гаралт (tools/*.py, tools/*.mjs-ээр дахин үүсгэнэ)
 tools/build/
-
+tools/node_modules/
 # Python
 __pycache__/
 *.py[cod]

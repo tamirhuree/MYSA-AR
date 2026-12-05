@@ -10,8 +10,7 @@ MYSA AR — эх файлуудаас вэбд хэрэгтэй asset-уудыг
     site/assets/figure.json       — давхаргуудын байрлал, эргэлтийн тэнхлэг
     site/assets/logo-ring.png     — голын дүрсгүй, дугуй тунгалаг хүрээтэй лого
     site/assets/logo.png          — бүтэн лого (дугуй тунгалаг), эхлэлийн дэлгэцэнд
-    site/assets/intro.mp3         — intro.mp3-ийн эхний 6 секунд, төгсгөлдөө намжина
-    site/assets/voice.mp3         — 2.m4a, дууны түвшинг жигдэлсэн
+    site/assets/invite.mp3        — ая (intro.mp3-ийн эхний 6с) + үг (2.m4a) нэг файлд
     site/assets/voice-env.json    — дуу хоолойн далайцын муруй (анимешныг дуутай уялдуулна)
 
 Картын бусад элементүүдийн давхаргыг tools/prepare_card_layers.py үүсгэнэ.
@@ -241,17 +240,41 @@ def run(cmd):
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 
-def prepare_audio():
-    run(["ffmpeg", "-y", "-i", os.path.join(SRC, "intro.mp3"), "-t", "6",
-         "-af", "afade=t=in:st=0:d=0.03,afade=t=out:st=5.1:d=0.9,loudnorm=I=-16:TP=-1.5:LRA=11",
-         "-ar", "44100", "-ac", "2", "-b:a", "160k", os.path.join(OUT, "intro.mp3")])
-    # 2.m4a: эхний ~0.7с чимээгүйг 0.25с болгож богиносгоод, түвшинг жигдэлнэ
-    run(["ffmpeg", "-y", "-ss", "0.45", "-i", os.path.join(SRC, "2.m4a"),
-         "-af", "highpass=f=70,loudnorm=I=-16:TP=-1.5:LRA=11,afade=t=in:st=0:d=0.05",
-         "-ar", "44100", "-ac", "2", "-b:a", "128k", os.path.join(OUT, "voice.mp3")])
+INTRO_DUR = 6.0  # site/js/experience.js INTRO_DUR-тэй ижил байх ёстой
 
+
+def prepare_audio():
+    """Ая (6с) + үг (2.m4a)-ийг НЭГ файл болгон нийлүүлнэ.
+
+    Тусдаа хоёр файл байхад үгийг 6 дахь секундэд товшилтгүйгээр play() хийх шаардлага гардаг бөгөөд
+    утасны хөтчүүд (ялангуяа iOS Safari) үүнийг хориглодог. Нэг файл бол нэг л удаа эхлүүлэхэд хангалттай.
+    """
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        intro_wav = os.path.join(tmp, "intro.wav")
+        voice_wav = os.path.join(tmp, "voice.wav")
+        # ая: яг 6.000с (дутвал чимээгүйгээр нөхнө), төгсгөлдөө намжина
+        run(["ffmpeg", "-y", "-i", os.path.join(SRC, "intro.mp3"),
+             "-af", f"atrim=0:{INTRO_DUR},afade=t=in:st=0:d=0.03,afade=t=out:st={INTRO_DUR - 0.9}:d=0.9,"
+                    f"loudnorm=I=-16:TP=-1.5:LRA=11,aresample=44100,apad=whole_dur={INTRO_DUR},atrim=0:{INTRO_DUR}",
+             "-ar", "44100", "-ac", "2", intro_wav])
+        # үг: эхний ~0.7с чимээгүйг 0.25с болгож богиносгоод, түвшинг жигдэлнэ
+        run(["ffmpeg", "-y", "-ss", "0.45", "-i", os.path.join(SRC, "2.m4a"),
+             "-af", "highpass=f=70,loudnorm=I=-16:TP=-1.5:LRA=11,afade=t=in:st=0:d=0.05,aresample=44100",
+             "-ar", "44100", "-ac", "2", voice_wav])
+        run(["ffmpeg", "-y", "-i", intro_wav, "-i", voice_wav,
+             "-filter_complex", "[0:a][1:a]concat=n=2:v=0:a=1[a]", "-map", "[a]",
+             "-ar", "44100", "-ac", "2", "-b:a", "160k", os.path.join(OUT, "invite.mp3")])
+        for old in ("intro.mp3", "voice.mp3"):  # хуучин тусдаа файлууд хэрэггүй
+            if os.path.exists(os.path.join(OUT, old)):
+                os.remove(os.path.join(OUT, old))
+        env_src = voice_wav
+        _write_envelope(env_src)
+
+
+def _write_envelope(voice_path):
     # Далайцын муруй (30 fps)
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", os.path.join(OUT, "voice.mp3"),
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", voice_path,
                           "-ac", "1", "-ar", "12000", "-f", "f32le", "-"],
                          check=True, capture_output=True).stdout
     pcm = np.frombuffer(raw, np.float32)
@@ -270,9 +293,9 @@ def prepare_audio():
         env[i] = prev + (v[i] - prev) * k
     dur = len(pcm) / sr
     with open(os.path.join(OUT, "voice-env.json"), "w") as f:
-        json.dump({"fps": fps, "duration": round(dur, 3), "values": [round(float(x), 3) for x in env]}, f,
-                  separators=(",", ":"))
-    print(f"voice.mp3 duration={dur:.2f}s, env frames={n}, mean env={env.mean():.2f}")
+        json.dump({"fps": fps, "introDuration": INTRO_DUR, "duration": round(dur, 3),
+                   "values": [round(float(x), 3) for x in env]}, f, separators=(",", ":"))
+    print(f"voice duration={dur:.2f}s, env frames={n}, mean env={env.mean():.2f}")
 
 
 if __name__ == "__main__":
