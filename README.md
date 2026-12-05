@@ -49,13 +49,21 @@ tools/                ← зөвхөн бэлтгэл ба тестийн скр
 
 ## Байршуулах (Vercel)
 
-Одоогийн хаяг: **https://mysa-ar.vercel.app**. Энэ нь Vercel-ийн `mysa-ar` төсөл бөгөөд `site/.vercel` хавтсаар холбогдсон.
+Одоогийн хаяг: **https://mysa-ar.vercel.app** — Vercel-ийн `mysa-ar` төсөл, GitHub (`tamirhuree/MYSA-AR`)-тай холбогдсон.
+Төслийн **Root Directory = `site`** тул `main` руу push хийх бүрт автоматаар байршина.
 
-Өөрчлөлт хийсний дараа дахин байршуулах:
+**Hobby багийн хязгаар:** Git-ээс байршуулахад commit-ийн зохиогч нь багийн эзэмшигчийн GitHub бүртгэл (`tamirhuree`) байх ёстой.
+Өөр зохиогчтой commit-ийг Vercel «Blocked» болгоно. Энэ repo-д зохиогчийг тохируулсан:
 
 ```bash
-cd site
-npx vercel --prod   # үндсэн (production) хаягийг шинэчилнэ
+git config user.name "tamirhuree"
+git config user.email "280022812+tamirhuree@users.noreply.github.com"
+```
+
+CLI-ээр гараар байршуулах бол repo-гийн **үндсэн хавтаснаас** ажиллуулна (Root Directory-г Vercel өөрөө хэрэглэнэ):
+
+```bash
+npx vercel --prod   # үндсэн (production) хаяг
 npx vercel          # зөвхөн preview хаяг (туршихад)
 ```
 
@@ -71,8 +79,8 @@ git remote add origin https://github.com/<хэрэглэгч>/<repo>.git
 git push -u origin main
 ```
 
-Vercel-ийн `mysa-ar` төслийн **Settings → Git** хэсэгт repo-гоо холбоод **Root Directory**-г `site` болгоно (Framework: Other, build command хоосон).
-Ингэснээр `main` руу push хийх бүрт https://mysa-ar.vercel.app автоматаар шинэчлэгдэнэ.
+Vercel-ийн `mysa-ar` төсөл энэ repo-той холбогдсон бөгөөд **Root Directory** нь `site` (Framework: Other, build command хоосон).
+`main` руу push хийх бүрт https://mysa-ar.vercel.app автоматаар шинэчлэгдэнэ.
 
 Repo-д орохгүй зүйлс (`.gitignore`): `node_modules/`, `tools/build/` (тестийн видео, дэлгэцийн зураг), `.vercel/`, `.env*`.
 
