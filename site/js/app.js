@@ -41,6 +41,7 @@ const running = () => state.phase === 'intro' || state.phase === 'voice';
 const wantSound = () => running() && (state.visible || state.grace) && !document.hidden;
 
 function syncSound(dt) {
+  if (sound.blocked) sound.tryResume();
   if (!sound.ready || sound.blocked) return;
   if (!sound.playing) { sound.play(state.g); return; }
   const pos = sound.position();

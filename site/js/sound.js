@@ -31,7 +31,7 @@ export function createSound(url, el) {
   let playing = false, muted = false, failed = false, ready = false;
   let progress = 0;
   let elBlocked = false, elLast = -1, elWall = 0;
-  let fetchP = null, loadP = null;
+  let fetchP = null, loadP = null, lastResume = 0;
 
   function download() {
     if (fetchP) return fetchP;
@@ -177,6 +177,14 @@ export function createSound(url, el) {
     return since > 0.5 ? null : ct + since;
   }
 
+  // iOS контекстийг түр зогсоосон бол (камер асах, дуудлага г.м) товшилтгүйгээр сэргээхийг секунд тутам оролдоно
+  function tryResume() {
+    const now = performance.now();
+    if (!ctx || ctx.state === 'running' || now - lastResume < 1000) return;
+    lastResume = now;
+    ctx.resume().catch(() => {});
+  }
+
   function setMuted(m) {
     muted = m;
     if (gain) gain.gain.value = m ? 0 : 1;
@@ -189,7 +197,7 @@ export function createSound(url, el) {
   });
 
   return {
-    download, unlock, load, play, pause, position, setMuted,
+    download, unlock, load, play, pause, position, setMuted, tryResume,
     get ready() { return ready; },
     get failed() { return failed; },
     get playing() { return playing; },
