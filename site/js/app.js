@@ -14,7 +14,7 @@ const show = (el, on = true) => el.classList.toggle('hidden', !on);
 
 // Тестийн скрипт уншдаг төлөв (window.__ar)
 const state = {
-  phase: 'idle', t: 0, g: 0, visible: false, env: 0, voiceDur: 25.1, fps: 0, particles: 0,
+  phase: 'idle', t: 0, g: 0, visible: false, grace: false, drawn: false, env: 0, voiceDur: 25.1, fps: 0, particles: 0,
   audio: 'idle', audioTime: 0,
 };
 window.__ar = state;
@@ -32,8 +32,10 @@ if (/FBAN|FBAV|FB_IAB|FBIOS|Instagram|Line\//i.test(navigator.userAgent)) show(u
 //  утасны хөтчүүд үүнийг хориглодог байсан — үг зөвхөн «Дахин үзэх» дарсны дараа гардаг байв.)
 // Хөдөлгөөний цаг (state.g) аудионы цагийг дагана; аудио ачаалагдаж/саатаж байвал хөдөлгөөн түр хүлээнэ.
 const AUDIO_WAIT_MAX = 3000; // мс — аудио эхлэхгүй бол дуугүйгээр үргэлжилнэ
+const RESUME_WAIT_MAX = 400; // мс — түр зогсоосон аудиог үргэлжлүүлэхэд (өгөгдөл ачаалагдсан) удаан хүлээхгүй
 let unlocking = false;
 let waitSince = 0;
+let waitMax = AUDIO_WAIT_MAX;
 
 function unlockAudio() {
   // Товшилтын дотор чимээгүй тоглуулаад зогсооно → iOS дээр элемент "нээгдэж", файл ачаалж эхэлнэ
@@ -50,15 +52,18 @@ function unlockAudio() {
   };
   if (p && p.then) p.then(done, done); else done();
 }
-function playAudio(from) {
+function playAudio(from, maxWait = AUDIO_WAIT_MAX) {
   unlocking = false;
   if (from != null) { try { audio.currentTime = from; } catch { /* ачаалагдаагүй */ } }
   audio.muted = muted;
   state.audio = 'starting';
   waitSince = performance.now();
+  waitMax = maxWait;
   const p = audio.play();
   if (p && p.catch) {
     p.catch((e) => {
+      // AbortError = play() дуусахаас өмнө pause() дуудагдсан (карт алдагдсан г.м); хориг биш
+      if (e && e.name === 'AbortError') return;
       console.warn('audio play blocked:', e && e.name);
       state.audio = 'blocked';
       if (state.visible && (state.phase === 'intro' || state.phase === 'voice')) show(ui.sound, true);
@@ -78,7 +83,7 @@ audio.addEventListener('playing', () => {
   show(ui.sound, false);
 });
 audio.addEventListener('waiting', () => {
-  if (state.audio === 'playing') { state.audio = 'starting'; waitSince = performance.now(); }
+  if (state.audio === 'playing') { state.audio = 'starting'; waitSince = performance.now(); waitMax = AUDIO_WAIT_MAX; }
 });
 audio.addEventListener('ended', () => finish());
 
@@ -110,10 +115,10 @@ function finish() {
 }
 
 function advance(dt) {
-  if (!state.visible || document.hidden || state.phase === 'idle') return 0;
+  if ((!state.visible && !state.grace) || document.hidden || state.phase === 'idle') return 0;
   if (state.phase === 'done') { state.t += dt; return dt; }
   if (state.audio === 'starting') {
-    if (performance.now() - waitSince < AUDIO_WAIT_MAX) return 0; // аудиог хүлээнэ
+    if (performance.now() - waitSince < waitMax) return 0; // аудиог хүлээнэ
     state.audio = 'late';
   }
   state.g += dt;
@@ -128,17 +133,34 @@ function advance(dt) {
   return dt;
 }
 
-const resumeIfRunning = () => { if (state.phase === 'intro' || state.phase === 'voice') playAudio(); };
+// Камерыг холдуулж/ойртуулахад карт түр алдагдаад удалгүй дахин олддог. Тэр бүрт аудиог зогсоож,
+// дахин эхлүүлбэл дуу тасалдаж, аудио эхлэх хүртэл хөдөлгөөн хөлддөг байсан. Иймд карт LOST_GRACE_MS-ээс
+// богино хугацаанд алдагдвал аудио, хөдөлгөөний цаг үргэлжилсээр байна (давхарга нуугдсан хэвээр).
+const LOST_GRACE_MS = 1500;
+let graceTimer = 0;
+function cancelGrace() {
+  const was = state.grace;
+  clearTimeout(graceTimer);
+  graceTimer = 0;
+  state.grace = false;
+  return was;
+}
+const resumeIfRunning = () => {
+  if (state.phase === 'intro' || state.phase === 'voice') playAudio(null, RESUME_WAIT_MAX);
+};
 function onFound() {
   state.visible = true;
   show(ui.scan, false);
+  const inGrace = cancelGrace();
   if (state.phase === 'idle') startIntro();
-  else resumeIfRunning();
+  else if (!inGrace || audio.paused) resumeIfRunning();
 }
 function onLost() {
   state.visible = false;
   show(ui.scan, true);
-  pauseAudio();
+  cancelGrace();
+  state.grace = true;
+  graceTimer = setTimeout(() => { graceTimer = 0; state.grace = false; pauseAudio(); }, LOST_GRACE_MS);
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) pauseAudio();
@@ -146,6 +168,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 ui.replay.addEventListener('click', () => {
+  cancelGrace();
   pauseAudio();
   if (state.visible) startIntro();
   else { state.phase = 'idle'; exp.reset(); show(ui.replay, false); }
@@ -239,7 +262,8 @@ async function initAR() {
   anchor.onTargetLost = onLost;
 
   await mindar.start();
-  if (STATS) attachStats(mindar, anchor, camera);
+  const overlayVisible = guardStalePose(mindar, anchor);
+  if (STATS) attachStats(mindar, anchor, camera, overlayVisible);
 
   let last = performance.now();
   let fpsAcc = 0, fpsN = 0;
@@ -254,11 +278,33 @@ async function initAR() {
     state.audioTime = audio.currentTime;
     exp.update(dt, state.phase, state.t, state.env);
     state.particles = exp.particleCount;
+    anchor.group.visible = state.drawn = overlayVisible();
     renderer.render(scene, camera);
   });
 }
 
-function attachStats(mindar, anchor, camera) {
+// MindAR картыг алдсаны дараа missTolerance кадрын турш (утсан дээр ~0.5с) сүүлийн байрлалыг харуулсаар байдаг.
+// Манай давхарга картын хуулбар тул камер хурдан холдох/ойртох үед хөдөлж буй картын хажууд хөлдсөн хуулбар
+// «алдаа» мэт харагддаг байв. Tracker MISS_HIDE кадраас удаан алдвал давхаргыг нууна (доорх хэвлэмэл ижил харагдана).
+// Tracking сэргэхэд OneEuro шүүлтүүрийг шинэчилнэ, эс бөгөөс давхарга хуучин байрлалаас гулсаж ирдэг.
+// Туршихад: ?hide=0 — энэ хамгаалалтыг унтраана (MindAR-ийн анхны үйлдэл).
+const MISS_HIDE = num('hide', 2);
+function guardStalePose(mindar, anchor) {
+  const ts = mindar.controller && mindar.controller.trackingStates && mindar.controller.trackingStates[0];
+  if (!MISS_HIDE || !ts || !ts.filter || typeof ts.filter.filter !== 'function') return () => anchor.visible;
+  const f = ts.filter;
+  const filter0 = f.filter.bind(f);
+  let prevMiss = 0;
+  f.filter = (time, m) => {
+    if (ts.isTracking && prevMiss >= MISS_HIDE) f.reset();
+    prevMiss = ts.trackMiss | 0;
+    return filter0(time, m);
+  };
+  return () => anchor.visible && !(ts.showing && !ts.isTracking && ts.trackMiss >= MISS_HIDE);
+}
+
+function attachStats(mindar, anchor, camera, overlayVisible) {
+  window.__mindar = { mindar, anchor, renderer: mindar.renderer, overlayVisible }; // tools/zoom-ar.mjs ашиглана
   const S = state.stats;
   S.startMs = performance.now();
   const vt = () => +mindar.video.currentTime.toFixed(3);
@@ -266,7 +312,7 @@ function attachStats(mindar, anchor, camera) {
   const orig = ctrl.onUpdate;
   ctrl.onUpdate = (d) => {
     orig(d);
-    if (d.type === 'processDone') S.frames.push([vt(), anchor.visible ? 1 : 0]);
+    if (d.type === 'processDone') S.frames.push([vt(), overlayVisible() ? 1 : 0]);
   };
   const f0 = anchor.onTargetFound, l0 = anchor.onTargetLost;
   anchor.onTargetFound = () => {
