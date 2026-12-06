@@ -72,6 +72,9 @@ export class ParticleSystem {
     this.swayF = f(max);
     this.phase = f(max);
     this.alive = new Uint8Array(max);
+    this.fading = new Uint8Array(max);
+    this.fadeLeft = 0;
+    this.fadeDur = 0;
     this.cursor = 0;
 
     const g = new THREE.BufferGeometry();
@@ -139,18 +142,27 @@ export class ParticleSystem {
     this.phase[i] = Math.random() * Math.PI * 2;
     this.kind[i] = o.kind || 0;
     this.alive[i] = 1;
+    this.fading[i] = 0;
     this.size[i] = 0;
     this.alpha[i] = 0;
+  }
+
+  // Одоо байгаа бүх бөөмийг dur секундэд зөөлөн бүдгэрүүлж устгана (шинээр үүсэх бөөмст нөлөөлөхгүй)
+  fadeOut(dur) {
+    for (let i = 0; i < this.max; i++) this.fading[i] = this.alive[i];
+    this.fadeLeft = this.fadeDur = dur;
   }
 
   update(dt) {
     if (dt <= 0) return;
     const { pos, vel } = this;
+    if (this.fadeLeft > 0) this.fadeLeft = Math.max(0, this.fadeLeft - dt);
+    const fadeK = this.fadeDur > 0 ? this.fadeLeft / this.fadeDur : 1;
     for (let i = 0; i < this.max; i++) {
       if (!this.alive[i]) continue;
       const age = (this.age[i] += dt);
       const life = this.life[i];
-      if (age >= life) {
+      if (age >= life || (this.fading[i] && fadeK <= 0)) {
         this.alive[i] = 0;
         this.alpha[i] = 0;
         this.size[i] = 0;
@@ -181,6 +193,7 @@ export class ParticleSystem {
         this.alpha[i] = this.baseAlpha[i] * fadeIn * fadeOut * bottom;
         this.size[i] = this.base[i] * (0.6 + 0.4 * fadeIn);
       }
+      if (this.fading[i]) this.alpha[i] *= fadeK;
     }
     const a = this.geometry.attributes;
     a.position.needsUpdate = true;
@@ -193,6 +206,8 @@ export class ParticleSystem {
 
   clear() {
     this.alive.fill(0);
+    this.fading.fill(0);
+    this.fadeLeft = 0;
     this.alpha.fill(0);
     this.size.fill(0);
     const a = this.geometry.attributes;

@@ -211,6 +211,9 @@ export async function createExperience(parent, renderer) {
     hasPrev: false,
     prevTheta: 0,
     voiceDur: 25,
+    soft: false, // «Дахин үзэх»-ээр эхэлсэн: давхарга харагдсан хэвээр, лого/дүрс одоогийн байрлалаас шилжинэ
+    from: { lift: 0, float: 0, theta: 0, halo: 0 },
+    cur: { lift: 0, float: 0, theta: 0, halo: 0 },
   };
   const starPos = new THREE.Vector3();
   const starVel = new THREE.Vector3();
@@ -359,6 +362,20 @@ export async function createExperience(parent, renderer) {
       }
     }
 
+    // «Дахин үзэх»: эхний 0.6с-д өмнөх төлөвөөс (хөвж буй лого, гэрэлтэлт) intro руу зөөлөн шилжинэ.
+    // Картын хуулбар бүдгэрч алга болохгүй (appear = 1) — хэвлэмэл карт гэнэт ил гарч «анивчдаг» байсан.
+    if (phase === 'intro' && st.soft) {
+      appear = 1;
+      const k = smooth(t / 0.6);
+      lift = lerp(st.from.lift, lift, k);
+      float = lerp(st.from.float, 0, k);
+      theta = lerp(st.from.theta, theta, k);
+      haloA = lerp(st.from.halo, haloA, k);
+    } else if (phase !== 'intro') {
+      st.soft = false;
+    }
+    st.cur.lift = lift; st.cur.float = float; st.cur.theta = theta; st.cur.halo = haloA;
+
     // --- Лого
     const lz = 0.04 * lift + 0.03 * float + 0.007 * Math.sin(T * 1.6) * float;
     const ls = 1 + 0.05 * lift;
@@ -399,7 +416,7 @@ export async function createExperience(parent, renderer) {
     figGlow.material.opacity = 0.85 * hero * appear;
 
     // --- Картын элементүүд
-    card.update(dt, phase, t, env, T, appear);
+    card.update(dt, phase, t, env, T, appear, st.soft);
 
     // --- Сүүдэр, гэрэлтэлт
     logoShadow.position.set(LOGO.x + 0.25 * lz, LOGO.y - 0.4 * lz, 0.001);
@@ -478,13 +495,27 @@ export async function createExperience(parent, renderer) {
     st.acc = {};
     st.hasPrev = false;
     st.prevTheta = 0;
+    st.soft = false;
     update(0, 'idle', 0, 0);
+  }
+
+  // «Дахин үзэх»: бүгдийг гэнэт арилгахгүй — хуучин цас 0.6с-д бүдгэрч, лого/дүрс байгаа газраасаа шилжинэ
+  function restart() {
+    Object.assign(st.from, st.cur);
+    card.reset();
+    ps.fadeOut(0.6);
+    st.fired.clear();
+    st.acc = {};
+    st.prevTheta = st.cur.theta;
+    st.soft = true;
+    update(0, 'intro', 0, 0);
   }
 
   reset();
   return {
     update,
     reset,
+    restart,
     setVoiceDuration(d) { st.voiceDur = d; },
     get particleCount() { return ps.liveCount; },
   };

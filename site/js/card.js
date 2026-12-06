@@ -135,7 +135,8 @@ export async function createCardLayers(stage, renderer, fx) {
     return u > 0 && u < 1 ? 1.45 - 2.9 * easeInOut(u) : null;
   }
 
-  function update(dt, phase, t, env, T, appear) {
+  // soft = «Дахин үзэх»: «Урилга» гэнэт алга болохгүй, гэрэлтэх үзгээр баруунаас зүүн тийш арчигдаад дахин бичигдэнэ
+  function update(dt, phase, t, env, T, appear, soft = false) {
     for (const m of mats) m.uniforms.opacity.value = appear;
     for (const s of Object.values(S)) resetPose(s);
     if (appear <= 0) { shine.value = -9; return; }
@@ -159,7 +160,7 @@ export async function createCardLayers(stage, renderer, fx) {
     if (phase === 'intro') {
       // «Урилга» гараар бичиж буй мэт ил гарна (1.2–3.6с), үзгийн үзүүрээс гялбаа цацарна
       const r = easeInOut((t - 1.2) / 2.4);
-      urilga.mat.uniforms.uReveal.value = t < 3.7 ? r : 2;
+      urilga.mat.uniforms.uReveal.value = soft && t < 0.7 ? 1 - easeInOut(t / 0.7) : t < 3.7 ? r : 2;
       if (t > 1.2 && t < 3.6 && dt > 0) {
         const e = urilga.e;
         emit('pen', 45, dt, () => fx.spark(e.center[0] - e.size[0] / 2 + r * e.size[0],

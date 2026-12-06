@@ -1,6 +1,7 @@
 // UI урсгал, камер (MindAR), аудио ба цагийн удирдлага.
 import { MindARThree } from '../vendor/mindar/mindar-image-three.prod.js';
 import { createExperience, INTRO_DUR } from './experience.js';
+import { createSound } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
 const ui = {
@@ -14,8 +15,8 @@ const show = (el, on = true) => el.classList.toggle('hidden', !on);
 
 // Тестийн скрипт уншдаг төлөв (window.__ar)
 const state = {
-  phase: 'idle', t: 0, g: 0, visible: false, grace: false, drawn: false, env: 0, voiceDur: 25.1, fps: 0, particles: 0,
-  audio: 'idle', audioTime: 0,
+  phase: 'idle', t: 0, g: 0, visible: false, grace: false, drawn: false, waitAudio: false, env: 0, voiceDur: 25.1,
+  fps: 0, particles: 0, audio: 'idle', audioTime: 0,
 };
 window.__ar = state;
 
@@ -27,65 +28,34 @@ let muted = false;
 if (/FBAN|FBAV|FB_IAB|FBIOS|Instagram|Line\//i.test(navigator.userAgent)) show(ui.inapp, true);
 
 // ------------------------------------------------------------------ Audio
-// Ая ба үг НЭГ файлд (assets/invite.mp3): 0–6с ая, дараа нь үг. Нэг л удаа эхлүүлнэ.
-// (Тусдаа хоёр файл байхад үгийг 6 дахь секундэд товшилтгүйгээр эхлүүлэх шаардлагатай болж,
-//  утасны хөтчүүд үүнийг хориглодог байсан — үг зөвхөн «Дахин үзэх» дарсны дараа гардаг байв.)
-// Хөдөлгөөний цаг (state.g) аудионы цагийг дагана; аудио ачаалагдаж/саатаж байвал хөдөлгөөн түр хүлээнэ.
-const AUDIO_WAIT_MAX = 3000; // мс — аудио эхлэхгүй бол дуугүйгээр үргэлжилнэ
-const RESUME_WAIT_MAX = 400; // мс — түр зогсоосон аудиог үргэлжлүүлэхэд (өгөгдөл ачаалагдсан) удаан хүлээхгүй
-let unlocking = false;
+// Дуу (ая 0–6с + үг) нэг файлд. sound.js: «AR урилгыг нээх» дарахад бүтнээр нь татаж Web Audio-оор тоглуулна.
+//
+// Хөдөлгөөний цаг (state.g) өөрийн цагаар (кадрын dt) урагшилна. Дуу тоглож байвал түүний байрлалыг баримжаалж
+// жижиг зөрүүг зөөлөн засна, хэзээ ч гэнэт ухрахгүй. (Өмнө нь цагийг <audio>.currentTime руу 0.15с-ийн зөрүүгээр
+// татдаг байсан. iPhone дээр currentTime гацаж/алхмаар шинэчлэгддэг тул хөдөлгөөн хөлдөж, гацаж байв.)
+const AUDIO_WAIT_MAX = 2500; // мс — шат эхлэхэд дуу бэлэн болоогүй бол хүлээх дээд хугацаа, дараа нь дуугүй үргэлжилнэ
+const sound = createSound('assets/invite.mp3', audio);
 let waitSince = 0;
-let waitMax = AUDIO_WAIT_MAX;
 
-function unlockAudio() {
-  // Товшилтын дотор чимээгүй тоглуулаад зогсооно → iOS дээр элемент "нээгдэж", файл ачаалж эхэлнэ
-  unlocking = true;
-  audio.muted = true;
-  const p = audio.play();
-  const done = () => {
-    if (unlocking) {
-      audio.pause();
-      try { audio.currentTime = 0; } catch { /* ачаалагдаагүй */ }
-      unlocking = false;
-    }
-    audio.muted = muted;
-  };
-  if (p && p.then) p.then(done, done); else done();
+const running = () => state.phase === 'intro' || state.phase === 'voice';
+const wantSound = () => running() && (state.visible || state.grace) && !document.hidden;
+
+function syncSound(dt) {
+  if (!sound.ready || sound.blocked) return;
+  if (!sound.playing) { sound.play(state.g); return; }
+  const pos = sound.position();
+  if (pos == null) return;
+  const err = pos - state.g;
+  if (err > 0.5) state.g = pos; // кадр удаан саатсан → дууг гүйцнэ
+  else if (err < -0.5) sound.play(state.g); // дуу хоцорсон (түр тасарсан г.м) → дууг хөдөлгөөн рүү шилжүүлнэ
+  else state.g += Math.max(err * Math.min(1, dt * 2), -0.5 * dt); // зөөлөн засвар, ухрахгүй
 }
-function playAudio(from, maxWait = AUDIO_WAIT_MAX) {
-  unlocking = false;
-  if (from != null) { try { audio.currentTime = from; } catch { /* ачаалагдаагүй */ } }
-  audio.muted = muted;
-  state.audio = 'starting';
-  waitSince = performance.now();
-  waitMax = maxWait;
-  const p = audio.play();
-  if (p && p.catch) {
-    p.catch((e) => {
-      // AbortError = play() дуусахаас өмнө pause() дуудагдсан (карт алдагдсан г.м); хориг биш
-      if (e && e.name === 'AbortError') return;
-      console.warn('audio play blocked:', e && e.name);
-      state.audio = 'blocked';
-      if (state.visible && (state.phase === 'intro' || state.phase === 'voice')) show(ui.sound, true);
-    });
-  }
+
+// Дуу хориглогдсон үед (жишээ нь апп-аас буцаж ирэхэд iOS контекстийг зогсоосон) аль ч товшилт дууг сэргээнэ
+function tapUnlock() {
+  sound.unlock();
+  if (wantSound() && sound.ready) sound.play(state.g);
 }
-function pauseAudio() {
-  unlocking = false;
-  audio.pause();
-  if (state.audio !== 'blocked') state.audio = 'paused';
-}
-audio.addEventListener('playing', () => {
-  if (unlocking) return;
-  // Хоцорч эхэлсэн бол аудиог хөдөлгөөний цаг руу шилжүүлнэ (хөдөлгөөн ухрахгүй)
-  if (state.audio === 'late' && Math.abs(audio.currentTime - state.g) > 0.3) audio.currentTime = state.g;
-  state.audio = 'playing';
-  show(ui.sound, false);
-});
-audio.addEventListener('waiting', () => {
-  if (state.audio === 'playing') { state.audio = 'starting'; waitSince = performance.now(); waitMax = AUDIO_WAIT_MAX; }
-});
-audio.addEventListener('ended', () => finish());
 
 function envAt(t) {
   if (!envData) return 0.5;
@@ -98,34 +68,35 @@ function envAt(t) {
 }
 
 // ------------------------------------------------------------------ Phases
-function startIntro() {
+let ready = false; // бүх зүйл (камер, зураг, дуу) бэлэн болсон
+function startIntro(soft = false) {
   state.phase = 'intro';
   state.t = 0;
   state.g = 0;
-  exp.reset();
+  state.waitAudio = true;
+  waitSince = performance.now();
+  sound.pause();
+  if (soft) exp.restart(); else exp.reset();
   show(ui.replay, false);
-  playAudio(0);
 }
 function finish() {
-  if (state.phase !== 'intro' && state.phase !== 'voice') return;
+  if (!running()) return;
   state.phase = 'done';
   state.t = 0;
+  sound.pause();
   show(ui.replay, true);
-  show(ui.sound, false);
 }
 
 function advance(dt) {
   if ((!state.visible && !state.grace) || document.hidden || state.phase === 'idle') return 0;
   if (state.phase === 'done') { state.t += dt; return dt; }
-  if (state.audio === 'starting') {
-    if (performance.now() - waitSince < waitMax) return 0; // аудиог хүлээнэ
-    state.audio = 'late';
+  if (state.waitAudio) {
+    // Дуу бэлэн болтол (ихэвчлэн аль хэдийн бэлэн) эхлэлийг хүлээнэ — ая хөдөлгөөнтэй зэрэг эхэлнэ
+    if (sound.ready || sound.failed || performance.now() - waitSince > AUDIO_WAIT_MAX) state.waitAudio = false;
+    else return 0;
   }
   state.g += dt;
-  if (state.audio === 'playing' && !audio.paused && !audio.seeking) {
-    const at = audio.currentTime;
-    if (Math.abs(at - state.g) > 0.15) state.g = at;
-  }
+  if (wantSound()) syncSound(dt);
   // нийт цагаас шат ба шатны цагийг гаргана
   if (state.g < INTRO_DUR) { state.phase = 'intro'; state.t = state.g; }
   else if (state.g < INTRO_DUR + state.voiceDur + 0.3) { state.phase = 'voice'; state.t = state.g - INTRO_DUR; }
@@ -133,57 +104,53 @@ function advance(dt) {
   return dt;
 }
 
-// Камерыг холдуулж/ойртуулахад карт түр алдагдаад удалгүй дахин олддог. Тэр бүрт аудиог зогсоож,
-// дахин эхлүүлбэл дуу тасалдаж, аудио эхлэх хүртэл хөдөлгөөн хөлддөг байсан. Иймд карт LOST_GRACE_MS-ээс
-// богино хугацаанд алдагдвал аудио, хөдөлгөөний цаг үргэлжилсээр байна (давхарга нуугдсан хэвээр).
+// Камерыг холдуулж/ойртуулахад карт түр алдагдаад удалгүй дахин олддог. Карт LOST_GRACE_MS-ээс богино
+// хугацаанд алдагдвал дуу, хөдөлгөөний цаг үргэлжилсээр байна (давхарга нуугдсан хэвээр).
+// Удаан алдагдвал дуу зогсож, карт олдоход зогссон газраасаа үргэлжилнэ.
 const LOST_GRACE_MS = 1500;
 let graceTimer = 0;
 function cancelGrace() {
-  const was = state.grace;
   clearTimeout(graceTimer);
   graceTimer = 0;
   state.grace = false;
-  return was;
 }
-const resumeIfRunning = () => {
-  if (state.phase === 'intro' || state.phase === 'voice') playAudio(null, RESUME_WAIT_MAX);
-};
 function onFound() {
   state.visible = true;
+  cancelGrace();
+  if (!ready) return;
   show(ui.scan, false);
-  const inGrace = cancelGrace();
   if (state.phase === 'idle') startIntro();
-  else if (!inGrace || audio.paused) resumeIfRunning();
 }
 function onLost() {
   state.visible = false;
-  show(ui.scan, true);
   cancelGrace();
+  if (!ready) return;
+  show(ui.scan, true);
   state.grace = true;
-  graceTimer = setTimeout(() => { graceTimer = 0; state.grace = false; pauseAudio(); }, LOST_GRACE_MS);
+  graceTimer = setTimeout(() => { graceTimer = 0; state.grace = false; sound.pause(); }, LOST_GRACE_MS);
 }
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) pauseAudio();
-  else if (state.visible) resumeIfRunning();
-});
+document.addEventListener('visibilitychange', () => { if (document.hidden) sound.pause(); });
 
 ui.replay.addEventListener('click', () => {
+  sound.unlock(); // товшилт → дуу заавал нээгдэнэ
   cancelGrace();
-  pauseAudio();
-  if (state.visible) startIntro();
-  else { state.phase = 'idle'; exp.reset(); show(ui.replay, false); }
+  if (state.visible) startIntro(true);
+  else { sound.pause(); state.phase = 'idle'; exp.reset(); show(ui.replay, false); }
 });
-ui.sound.addEventListener('click', () => playAudio(state.g)); // товшилт → хориг арилна
+ui.sound.addEventListener('click', tapUnlock);
 ui.mute.addEventListener('click', () => {
   muted = !muted;
-  audio.muted = muted;
+  sound.setMuted(muted);
   ui.mute.classList.toggle('muted', muted);
   ui.mute.setAttribute('aria-label', muted ? 'Дуу асаах' : 'Дуу хаах');
 });
 
 // ------------------------------------------------------------------ Camera
 // MindAR камерын алдааг дамжуулдаггүй тул getUserMedia-г ороож жинхэнэ шалтгааныг хадгална.
-// Мөн Android дээр ойрын зайд бүдгэрэхгүйн тулд тасралтгүй автомат фокусыг асаана.
+// Мөн Android дээр ойрын зайд бүдгэрэхгүйн тулд тасралтгүй автомат фокусыг асаана. iPhone дээр хийхгүй:
+// камер өөрөө тасралтгүй фокусалдаг, applyConstraints нь камерын хэмжээг (9:16 → 3:4) сольж, дүрс зурвасаар
+// хүрээлэгдэн давхарга картаас томорч зөрөх шалтгаан болдог.
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 let camError = null;
 if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
   const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
@@ -193,7 +160,7 @@ if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
       const track = stream.getVideoTracks()[0];
       try {
         const caps = track && track.getCapabilities ? track.getCapabilities() : {};
-        if (caps.focusMode && caps.focusMode.includes('continuous')) {
+        if (!IOS && caps.focusMode && caps.focusMode.includes('continuous')) {
           await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
         }
       } catch { /* дэмжихгүй төхөөрөмж */ }
@@ -258,15 +225,19 @@ async function initAR() {
   envData = env;
   if (env && env.duration) { state.voiceDur = env.duration; exp.setVoiceDuration(env.duration); }
 
+  warmUp(renderer, scene, camera);
+
   anchor.onTargetFound = onFound;
   anchor.onTargetLost = onLost;
 
   await mindar.start();
-  const overlayVisible = guardStalePose(mindar, anchor);
+  let overlayVisible = guardStalePose(mindar, anchor);
   if (STATS) attachStats(mindar, anchor, camera, overlayVisible);
+  watchCamera(mindar, anchor, () => { overlayVisible = guardStalePose(mindar, anchor); });
 
   let last = performance.now();
   let fpsAcc = 0, fpsN = 0;
+  let soundPill = false;
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     const raw = (now - last) / 1000;
@@ -275,12 +246,59 @@ async function initAR() {
     if (fpsAcc > 1) { state.fps = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; }
     const dt = advance(Math.min(raw, 0.1));
     state.env = state.phase === 'voice' ? envAt(state.t) : 0;
-    state.audioTime = audio.currentTime;
+    const pos = sound.position();
+    state.audioTime = pos == null ? -1 : pos;
+    state.audio = !sound.ready ? (sound.failed ? 'failed' : 'loading') : sound.blocked ? 'blocked' : sound.playing ? 'playing' : 'paused';
+    const needTap = ready && sound.blocked && running() && state.visible;
+    if (needTap !== soundPill) { soundPill = needTap; show(ui.sound, needTap); }
     exp.update(dt, state.phase, state.t, state.env);
     state.particles = exp.particleCount;
     anchor.group.visible = state.drawn = overlayVisible();
     renderer.render(scene, camera);
   });
+}
+
+// Карт олдох мөчид гацахгүйн тулд бүх шейдерийг хөрвүүлж, зургуудыг GPU руу урьдчилан ачаална
+function warmUp(renderer, scene, camera) {
+  try {
+    renderer.compile(scene, camera);
+    scene.traverse((o) => {
+      for (const m of o.material ? [].concat(o.material) : []) {
+        if (m.map) renderer.initTexture(m.map);
+        if (m.uniforms) for (const u of Object.values(m.uniforms)) if (u && u.value && u.value.isTexture) renderer.initTexture(u.value);
+      }
+    });
+  } catch (e) { console.warn('warm-up skipped:', e); }
+}
+
+// Камерын дүрсний хэмжээ AR эхэлсний дараа өөрчлөгдвөл (iPhone дээр тохиолддог, мөн утсаа хэвтээ болгоход)
+// MindAR хуучин хэмжээгээр tracking хийж, дүрс зурвастай болж, давхарга картаас томорч зөрдөг.
+// Харьцаа өөрчлөгдвөл AR-ийг шинэ хэмжээгээр дахин эхлүүлнэ; ижил бол байрлалыг л шинэчилнэ.
+function watchCamera(mindar, anchor, rehook) {
+  let busy = false;
+  const check = async () => {
+    const v = mindar.video, c = mindar.controller;
+    if (busy || !v || !c || !v.videoWidth || !v.videoHeight) return;
+    if (Math.abs((v.videoWidth / v.videoHeight) / (c.inputWidth / c.inputHeight) - 1) < 0.02) { mindar.resize(); return; }
+    busy = true;
+    console.warn(`camera size changed ${c.inputWidth}x${c.inputHeight} -> ${v.videoWidth}x${v.videoHeight}, restarting AR`);
+    try {
+      mindar.stop();
+      if (anchor.visible) {
+        anchor.visible = false;
+        anchor.group.visible = false;
+        if (anchor.onTargetLost) anchor.onTargetLost();
+      }
+      await mindar.start();
+      rehook();
+      mindar.video.addEventListener('resize', check);
+    } catch (e) {
+      console.error('AR restart failed', e);
+    } finally {
+      busy = false;
+    }
+  };
+  mindar.video.addEventListener('resize', check);
 }
 
 // MindAR картыг алдсаны дараа missTolerance кадрын турш (утсан дээр ~0.5с) сүүлийн байрлалыг харуулсаар байдаг.
@@ -335,22 +353,38 @@ function attachStats(mindar, anchor, camera, overlayVisible) {
   };
 }
 
+// Хэрэглэгч дэлгэц товшвол хориглогдсон дууг сэргээнэ
+const onTap = () => { if (ready && sound.blocked) tapUnlock(); };
+document.addEventListener('touchend', onTap, { passive: true });
+document.addEventListener('click', onTap);
+
+const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 ui.startBtn.addEventListener('click', async () => {
-  unlockAudio();
+  sound.unlock(); // товшилтын дотор: дууг нээнэ (iPhone)
   if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     showError('Энэ хөтөч камерт хандах боломжгүй байна. Хуудсыг https:// хаягаар, Safari эсвэл Chrome дээр нээнэ үү.');
     return;
   }
+  // Дуу, зураг, эффектүүдийг бүгдийг нь камертай зэрэг урьдчилан татна — карт олдоход шууд, саадгүй эхэлнэ
+  const audioReady = sound.load();
   show(ui.start, false);
   show(ui.loading, true);
-  const slow = setTimeout(() => {
-    ui.loadingMsg.textContent = 'Удаан байна… Камерын зөвшөөрлийн цонх гарсан бол «Зөвшөөрөх»-ийг дарна уу. Интернэт холболтоо шалгана уу.';
-  }, 15000);
+  let slow = false;
+  const baseMsg = ui.loadingMsg.textContent;
+  const msg = () => {
+    if (slow) ui.loadingMsg.textContent = 'Удаан байна… Камерын зөвшөөрлийн цонх гарсан бол «Зөвшөөрөх»-ийг дарна уу. Интернэт холболтоо шалгана уу.';
+    else if (!sound.ready && !sound.failed) ui.loadingMsg.textContent = `Дуу ба эффектүүдийг татаж байна… ${Math.round(sound.progress * 100)}%`;
+    else ui.loadingMsg.textContent = baseMsg;
+  };
+  const progress = setInterval(msg, 200);
+  const slowTimer = setTimeout(() => { slow = true; msg(); }, 15000);
   try {
-    await initAR();
+    // дуу удаан татагдвал (сүлжээ муу) 25с-ээс хойш хүлээхгүй — дуу ирэхэд нь тухайн мөчөөс тоглоно
+    await Promise.all([initAR(), Promise.race([audioReady, delay(25000)])]);
+    ready = true;
     show(ui.loading, false);
     show(ui.hud, true);
-    if (!state.visible) show(ui.scan, true);
+    if (state.visible) startIntro(); else show(ui.scan, true);
   } catch (e) {
     console.error('AR start failed', e, camError);
     if (camError) {
@@ -361,7 +395,8 @@ ui.startBtn.addEventListener('click', async () => {
         e ? (e.name || '') + (e.message ? ': ' + e.message : '') : 'unknown');
     }
   } finally {
-    clearTimeout(slow);
+    clearInterval(progress);
+    clearTimeout(slowTimer);
   }
 });
 window.addEventListener('unhandledrejection', (ev) => console.error('unhandled', ev.reason));
