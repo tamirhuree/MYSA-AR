@@ -48,7 +48,7 @@ function syncSound(dt) {
   const err = pos - state.g;
   if (err > 0.5) state.g = pos; // кадр удаан саатсан → дууг гүйцнэ
   else if (err < -0.5) sound.play(state.g); // дуу хоцорсон (түр тасарсан г.м) → дууг хөдөлгөөн рүү шилжүүлнэ
-  else state.g += Math.max(err * Math.min(1, dt * 2), -0.5 * dt); // зөөлөн засвар, ухрахгүй
+  else state.g += Math.max(err * Math.min(1, dt * (err > 0 ? 8 : 2)), -0.5 * dt); // зөөлөн засвар, ухрахгүй
 }
 
 // Дуу хориглогдсон үед (жишээ нь апп-аас буцаж ирэхэд iOS контекстийг зогсоосон) аль ч товшилт дууг сэргээнэ
