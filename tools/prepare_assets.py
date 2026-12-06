@@ -33,7 +33,7 @@ os.makedirs(OUT, exist_ok=True)
 os.makedirs(BUILD, exist_ok=True)
 
 # Урилгын PDF (хэвлэгдэх хувилбар). Орчны хувьсагчаар сольж болно.
-CARD_PDF = os.environ.get("CARD_PDF", "Final (4) (1).pdf")
+CARD_PDF = os.environ.get("CARD_PDF", "Final (5).pdf")
 
 # event.png нь logo.png-ийн голын хэсэг (1:1 масштаб). Template matching-ээр олсон шилжилт:
 EVENT_OFFSET_IN_LOGO = (270, 373)
