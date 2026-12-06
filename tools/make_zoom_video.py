@@ -10,6 +10,9 @@
   11-12с хэвийн зай
 Гарт барьсан мэт бага зэрэг чичирч, хазайна. Мөчлөгийг CYCLES удаа давтана.
 
+ZOOM=enter: карт кадрын гаднаас (доороос) гулсаж орж ирээд 37с барина, гарч явна, 3с хоосон, дахин орно
+(нийт 60с, нэг удаа) — бүтэн урсгал, дахин олдох, «Дахин үзэх»-ийг tools/flow-ar.mjs-ээр шалгахад.
+
 ZOOM=hard: бодит утас шиг — хурдан хөдөлгөөн (10с мөчлөг, 1с-д холдох/ойртох), хөдөлгөөний бүдгэрэл
 (кадрын доторх 3 дэд кадрын дундаж), автомат фокус хоцорч ойрын зайд бүдгэрэх, ойртоход гэрэл багасах,
 хэт хол (7%) ба хэт ойр (190%) — tracking алдагдаж, дахин олдох ёстой.
@@ -19,6 +22,7 @@ MindAR-д орж буй кадрын дугаарыг уншиж, картын �
 
     python -I tools/make_zoom_video.py              → tools/build/zoom.mjpeg, zoom.json
     ZOOM=hard python -I tools/make_zoom_video.py    → tools/build/zoom-hard.mjpeg, zoom-hard.json
+    ZOOM=enter python -I tools/make_zoom_video.py   → tools/build/zoom-enter.mjpeg, zoom-enter.json
 """
 import json
 import os
@@ -48,6 +52,14 @@ KEYS = [(0, 0.62), (2, 0.62), (4, 0.16), (5, 0.16), (8, 1.7), (9, 1.7), (11, 0.6
 SEGS = [["normal", 0, 2], ["zoom-out", 2, 4], ["far", 4, 5], ["zoom-in", 5, 8], ["near", 8, 9], ["back", 9, 11],
         ["normal2", 11, 12]]
 HARD = os.environ.get("ZOOM") == "hard"
+ENTER = os.environ.get("ZOOM") == "enter"
+SLIDE = []  # (t, босоо шилжилт кадрын өндрөөр) — карт кадрын гаднаас орж/гарна
+if ENTER:
+    CYCLE, CYCLES = 60.0, 1
+    KEYS = [(0, 0.62), (60, 0.62)]
+    SLIDE = [(0, 1.3), (2.0, 1.3), (3.0, 0), (40.0, 0), (41.0, 1.3), (44.0, 1.3), (45.0, 0), (60.0, 0)]
+    SEGS = [["empty", 0, 2], ["enter", 2, 3], ["hold", 3, 40], ["exit", 40, 41], ["empty2", 41, 44],
+            ["enter2", 44, 45], ["hold2", 45, 60]]
 if HARD:
     CYCLE = 10.0
     KEYS = [(0, 0.62), (1.5, 0.62), (2.5, 0.07), (3.5, 0.07), (4.5, 0.62), (5.0, 0.62), (6.0, 1.9), (7.0, 1.9),
@@ -55,7 +67,7 @@ if HARD:
     SEGS = [["normal", 0, 1.5], ["zoom-out", 1.5, 2.5], ["far", 2.5, 3.5], ["back-far", 3.5, 4.5],
             ["normal2", 4.5, 5.0], ["zoom-in", 5.0, 6.0], ["near", 6.0, 7.0], ["back-near", 7.0, 8.0],
             ["normal3", 8.0, 10.0]]
-NAME = "zoom-hard" if HARD else "zoom"
+NAME = "zoom-hard" if HARD else "zoom-enter" if ENTER else "zoom"
 
 
 def frac_at(t):
@@ -67,6 +79,16 @@ def frac_at(t):
             # зайг (1/frac) шугамаар өөрчилнө: камер жигд хурдтай хөдөлж буй мэт
             return 1 / (1 / f0 + (1 / f1 - 1 / f0) * k)
     return KEYS[-1][1]
+
+
+def slide_at(t):
+    if not SLIDE:
+        return 0.0
+    for (t0, y0), (t1, y1) in zip(SLIDE, SLIDE[1:]):
+        if t <= t1:
+            k = (t - t0) / (t1 - t0)
+            return y0 + (y1 - y0) * k * k * (3 - 2 * k)
+    return SLIDE[-1][1]
 
 
 def rot(rx, ry, rz):
@@ -92,7 +114,7 @@ def render(t):
     frac = frac_at(t)
     w2 = 2 * np.pi
     dx = 14 * np.sin(w2 * 0.43 * t) + 0.8 * np.sin(w2 * 7.1 * t)
-    dy = 10 * np.sin(w2 * 0.31 * t + 1) + 0.8 * np.sin(w2 * 6.3 * t + 2)
+    dy = 10 * np.sin(w2 * 0.31 * t + 1) + 0.8 * np.sin(w2 * 6.3 * t + 2) + slide_at(t) * H
     R = rot(8 + 4 * np.sin(w2 * 0.29 * t + 2), 4 * np.sin(w2 * 0.41 * t + 1.3), 3 * np.sin(w2 * 0.37 * t + 0.5))
     h3 = 1.0
     w3 = h3 * cw / ch
